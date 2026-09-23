@@ -132,6 +132,59 @@ function PlayerGames({ onBalanceChanged }) {
       }))
   }
 
+  function getResultsForEvent(eventId) {
+    return eventTeams
+      .filter(
+        (participant) =>
+          participant.event_id === eventId
+      )
+      .map((participant) => ({
+        ...participant,
+
+        name:
+          getTeamName(
+            participant.team_id
+          ),
+      }))
+      .sort((a, b) => {
+
+        const aPlace =
+          a.place ?? Number.MAX_SAFE_INTEGER
+
+        const bPlace =
+          b.place ?? Number.MAX_SAFE_INTEGER
+
+
+        // Сначала сортируем по месту
+        if (aPlace !== bPlace) {
+          return aPlace - bPlace
+        }
+
+
+        // Если место одинаковое —
+        // команда с большим количеством
+        // вопросов идёт выше.
+        const aScore =
+          a.score ?? -1
+
+        const bScore =
+          b.score ?? -1
+
+
+        if (aScore !== bScore) {
+          return bScore - aScore
+        }
+
+
+        // Если и это одинаково —
+        // просто по названию.
+        return a.name.localeCompare(
+          b.name,
+          'ru'
+        )
+      })
+  }
+
 
   function getMarkets(eventId) {
     return markets.filter(
@@ -782,6 +835,19 @@ function PlayerGames({ onBalanceChanged }) {
                 event.betting_closes_at
               )
 
+          const results =
+            getResultsForEvent(event.id)
+
+          const winnerName =
+            event.winner_team_id
+              ? getTeamName(
+                  event.winner_team_id
+                )
+              : null
+
+          const isFinished =
+            event.status === 'finished'
+
           const oddsStillChanging =
             event.status === 'open' &&
             new Date() <
@@ -893,11 +959,113 @@ function PlayerGames({ onBalanceChanged }) {
                   </div>
 
 
-                  {!bettingOpen && (
-                    <div className="betting-closed">
-                      Приём ставок закрыт.
+                  {/* =========================================
+                      РЕЗУЛЬТАТЫ ЗАВЕРШЁННОЙ ИГРЫ
+                  ========================================= */}
+
+                  {isFinished && (
+                    <div className="finished-event-results">
+
+                      <div className="finished-result-heading">
+
+                        <div>
+                          <h3>
+                            Результаты
+                          </h3>
+
+                          <p className="muted">
+                            Итоговые результаты игры
+                          </p>
+                        </div>
+
+                      </div>
+
+
+                      {winnerName && (
+                        <div className="official-winner">
+
+                          <span className="official-winner-icon">
+                            🏆
+                          </span>
+
+                          <div>
+
+                            <span>
+                              Официальный победитель
+                            </span>
+
+                            <strong>
+                              {winnerName}
+                            </strong>
+
+                          </div>
+
+                        </div>
+                      )}
+
+
+                      <div className="results-table">
+
+                        <div className="results-table-header">
+
+                          <span>
+                            Место
+                          </span>
+
+                          <span>
+                            Команда
+                          </span>
+
+                          <span>
+                            Вопросов
+                          </span>
+
+                        </div>
+
+
+                        {results.map(
+                          (result) => (
+
+                            <div
+                              className="results-table-row"
+                              key={result.team_id}
+                            >
+
+                              <strong className="result-place">
+                                {result.place ?? '—'}
+                              </strong>
+
+
+                              <span>
+                                {result.name}
+                              </span>
+
+
+                              <strong className="result-score">
+                                {result.score ?? '—'}
+                              </strong>
+
+                            </div>
+
+                          )
+                        )}
+
+                      </div>
+
                     </div>
                   )}
+
+
+                  {/* =========================================
+                      СООБЩЕНИЕ О ЗАКРЫТЫХ СТАВКАХ
+                  ========================================= */}
+
+                  {!bettingOpen &&
+                    !isFinished && (
+                      <div className="betting-closed">
+                        Приём ставок закрыт.
+                      </div>
+                    )}
 
 
                   {bettingOpen && (
