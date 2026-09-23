@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import OddsEditor from './OddsEditor'
 import ResultEditor from './ResultEditor'
+import EventTeamManager from './EventTeamManager'
 
 function AdminPanel() {
   const [teams, setTeams] = useState([])
@@ -714,6 +715,13 @@ function AdminPanel() {
 
                 </div>
 
+                <EventTeamManager
+                  event={event}
+                  allTeams={teams}
+                  participants={participants}
+                  onChanged={loadData}
+                />
+
                 {(
                     event.status === 'draft' ||
                     (
@@ -723,6 +731,7 @@ function AdminPanel() {
                     )
                 ) && (
                     <OddsEditor
+                        key={`odds-${event.id}-${participants.length}`}
                         event={event}
                         onPublished={loadData}
                     />

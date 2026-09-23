@@ -135,28 +135,31 @@ function PlayerGames({ onBalanceChanged }) {
 
   function getMarkets(eventId) {
     return markets.filter(
-      (market) => market.event_id === eventId
+      (market) => market.event_id === eventId &&
+      market.active
     )
   }
 
 
   function sortOutcomes(outcomes) {
-    return [...(outcomes ?? [])].sort((a, b) => {
-      const aNumber = Number(a.label)
-      const bNumber = Number(b.label)
+    return [...(outcomes ?? [])]
+      .filter((outcome) => outcome.active)
+      .sort((a, b) => {
+        const aNumber = Number(a.label)
+        const bNumber = Number(b.label)
 
-      if (
-        !Number.isNaN(aNumber) &&
-        !Number.isNaN(bNumber)
-      ) {
-        return aNumber - bNumber
-      }
+        if (
+          !Number.isNaN(aNumber) &&
+          !Number.isNaN(bNumber)
+        ) {
+          return aNumber - bNumber
+        }
 
-      return a.label.localeCompare(
-        b.label,
-        'ru'
-      )
-    })
+        return a.label.localeCompare(
+          b.label,
+          'ru'
+        )
+      })
   }
 
 
