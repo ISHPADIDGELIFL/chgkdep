@@ -1,0 +1,931 @@
+import { useEffect, useState } from 'react'
+import { supabase } from '../lib/supabaseClient'
+
+function PlayerGames({ onBalanceChanged }) {
+  const [events, setEvents] = useState([])
+  const [teams, setTeams] = useState([])
+  const [eventTeams, setEventTeams] = useState([])
+
+  const [markets, setMarkets] = useState([])
+
+  const [openEventId, setOpenEventId] = useState(null)
+  const [openMarketId, setOpenMarketId] = useState(null)
+
+  const [stakes, setStakes] = useState({})
+  const [rangeValues, setRangeValues] = useState({})
+
+  const [message, setMessage] = useState('')
+  const [working, setWorking] = useState(false)
+
+  useEffect(() => {
+    loadGames()
+  }, [])
+
+
+  async function loadGames() {
+    const { data: eventsData, error: eventsError } =
+      await supabase
+        .from('events')
+        .select(`
+          id,
+          title,
+          questions_count,
+          starts_at,
+          odds_change_closes_at,
+          betting_closes_at,
+          status,
+          winner_team_id
+        `)
+        .neq('status', 'draft')
+        .order('starts_at', { ascending: true })
+
+    if (eventsError) {
+      console.error(eventsError)
+      setMessage(
+        `Ошибка загрузки игр: ${eventsError.message}`
+      )
+      return
+    }
+
+
+    const { data: teamsData, error: teamsError } =
+      await supabase
+        .from('teams')
+        .select('id, name')
+        .order('name')
+
+    if (teamsError) {
+      console.error(teamsError)
+      return
+    }
+
+
+    const {
+      data: eventTeamsData,
+      error: eventTeamsError,
+    } = await supabase
+      .from('event_teams')
+      .select(`
+        event_id,
+        team_id,
+        score,
+        place
+      `)
+
+    if (eventTeamsError) {
+      console.error(eventTeamsError)
+      return
+    }
+
+
+    const { data: marketsData, error: marketsError } =
+      await supabase
+        .from('markets')
+        .select(`
+          id,
+          event_id,
+          type,
+          team_id,
+          title,
+          active,
+          outcomes (
+            id,
+            outcome_key,
+            label,
+            odds,
+            active
+          )
+        `)
+        .eq('active', true)
+        .order('id')
+
+    if (marketsError) {
+      console.error(marketsError)
+      return
+    }
+
+
+    setEvents(eventsData ?? [])
+    setTeams(teamsData ?? [])
+    setEventTeams(eventTeamsData ?? [])
+    setMarkets(marketsData ?? [])
+  }
+
+
+  function getTeamName(teamId) {
+    return (
+      teams.find(
+        (team) => team.id === teamId
+      )?.name ?? 'Неизвестная команда'
+    )
+  }
+
+
+  function getParticipants(eventId) {
+    return eventTeams
+      .filter(
+        (item) => item.event_id === eventId
+      )
+      .map((item) => ({
+        ...item,
+        name: getTeamName(item.team_id),
+      }))
+  }
+
+
+  function getMarkets(eventId) {
+    return markets.filter(
+      (market) => market.event_id === eventId
+    )
+  }
+
+
+  function sortOutcomes(outcomes) {
+    return [...(outcomes ?? [])].sort((a, b) => {
+      const aNumber = Number(a.label)
+      const bNumber = Number(b.label)
+
+      if (
+        !Number.isNaN(aNumber) &&
+        !Number.isNaN(bNumber)
+      ) {
+        return aNumber - bNumber
+      }
+
+      return a.label.localeCompare(
+        b.label,
+        'ru'
+      )
+    })
+  }
+
+
+  function setStakeValue(key, value) {
+    setStakes((current) => ({
+      ...current,
+      [key]: value,
+    }))
+  }
+
+
+  function setRangeValue(
+    marketId,
+    field,
+    value
+  ) {
+    setRangeValues((current) => ({
+      ...current,
+
+      [marketId]: {
+        ...(current[marketId] ?? {}),
+        [field]: value,
+      },
+    }))
+  }
+
+
+  function calculateRangeOdds(
+    market,
+    minValue,
+    maxValue
+  ) {
+    const outcomes =
+      sortOutcomes(market.outcomes)
+        .filter(
+          (outcome) =>
+            outcome.active &&
+            outcome.odds !== null
+        )
+
+
+    if (outcomes.length === 0) {
+      return null
+    }
+
+
+    let totalWeight = 0
+    let rangeWeight = 0
+
+
+    for (const outcome of outcomes) {
+      const odds = Number(outcome.odds)
+
+      if (
+        !Number.isFinite(odds) ||
+        odds <= 0
+      ) {
+        continue
+      }
+
+
+      const value = Number(
+        outcome.outcome_key.split(':')[1]
+      )
+
+      const weight = 1 / odds
+
+      totalWeight += weight
+
+
+      if (
+        value >= Number(minValue) &&
+        value <= Number(maxValue)
+      ) {
+        rangeWeight += weight
+      }
+    }
+
+
+    if (
+      totalWeight <= 0 ||
+      rangeWeight <= 0
+    ) {
+      return null
+    }
+
+
+    return totalWeight / rangeWeight
+  }
+
+
+  async function placeExactBet(
+    market,
+    outcome
+  ) {
+    const key = `exact-${outcome.id}`
+    const stake = Number(stakes[key])
+
+
+    if (
+      !Number.isFinite(stake) ||
+      stake <= 0
+    ) {
+      setMessage(
+        'Введите количество сов для ставки.'
+      )
+      return
+    }
+
+
+    setWorking(true)
+    setMessage('')
+
+
+    const { data, error } =
+      await supabase.rpc(
+        'place_bet',
+        {
+          p_market_id: market.id,
+          p_selection_type: 'exact',
+          p_outcome_id: outcome.id,
+          p_range_min: null,
+          p_range_max: null,
+          p_stake: stake,
+        }
+      )
+
+
+    setWorking(false)
+
+
+    if (error) {
+      console.error(error)
+
+      if (
+        error.message.includes(
+          'Insufficient balance'
+        )
+      ) {
+        setMessage(
+          'Недостаточно сов на балансе.'
+        )
+      } else if (
+        error.message.includes(
+          'Betting period has ended'
+        )
+      ) {
+        setMessage(
+          'Приём ставок на эту игру уже закрыт.'
+        )
+      } else {
+        setMessage(
+          `Не удалось поставить: ${error.message}`
+        )
+      }
+
+      return
+    }
+
+
+    const result = data?.[0]
+
+
+    setMessage(
+      `Ставка принята. Коэффициент ${Number(
+        result.locked_odds
+      ).toFixed(3)}, потенциальная выплата ${Number(
+        result.potential_payout
+      ).toFixed(2)} 🦉.`
+    )
+
+
+    setStakeValue(key, '')
+
+
+    if (onBalanceChanged) {
+      await onBalanceChanged()
+    }
+  }
+
+
+  async function placeRangeBet(market) {
+    const values =
+      rangeValues[market.id] ?? {}
+
+    const minValue = Number(values.min)
+    const maxValue = Number(values.max)
+
+    const key = `range-${market.id}`
+
+    const stake = Number(stakes[key])
+
+
+    if (
+      !Number.isInteger(minValue) ||
+      !Number.isInteger(maxValue)
+    ) {
+      setMessage(
+        'Выберите обе границы диапазона.'
+      )
+      return
+    }
+
+
+    if (minValue > maxValue) {
+      setMessage(
+        'Начало диапазона не может быть больше конца.'
+      )
+      return
+    }
+
+
+    if (
+      !Number.isFinite(stake) ||
+      stake <= 0
+    ) {
+      setMessage(
+        'Введите количество сов для ставки.'
+      )
+      return
+    }
+
+
+    setWorking(true)
+    setMessage('')
+
+
+    const { data, error } =
+      await supabase.rpc(
+        'place_bet',
+        {
+          p_market_id: market.id,
+          p_selection_type: 'range',
+          p_outcome_id: null,
+          p_range_min: minValue,
+          p_range_max: maxValue,
+          p_stake: stake,
+        }
+      )
+
+
+    setWorking(false)
+
+
+    if (error) {
+      console.error(error)
+
+      if (
+        error.message.includes(
+          'Insufficient balance'
+        )
+      ) {
+        setMessage(
+          'Недостаточно сов на балансе.'
+        )
+      } else if (
+        error.message.includes(
+          'Betting period has ended'
+        )
+      ) {
+        setMessage(
+          'Приём ставок на эту игру уже закрыт.'
+        )
+      } else {
+        setMessage(
+          `Не удалось поставить: ${error.message}`
+        )
+      }
+
+      return
+    }
+
+
+    const result = data?.[0]
+
+
+    setMessage(
+      `Ставка на диапазон принята. Коэффициент ${Number(
+        result.locked_odds
+      ).toFixed(3)}, потенциальная выплата ${Number(
+        result.potential_payout
+      ).toFixed(2)} 🦉.`
+    )
+
+
+    setStakeValue(key, '')
+
+
+    if (onBalanceChanged) {
+      await onBalanceChanged()
+    }
+  }
+
+
+  function renderMarket(market) {
+    const outcomes =
+      sortOutcomes(market.outcomes)
+
+    const isWinner =
+      market.type === 'winner'
+
+    const supportsRange =
+      market.type === 'team_score_exact' ||
+      market.type === 'team_place_exact'
+
+    const isOpen =
+      openMarketId === market.id
+
+
+    const range =
+      rangeValues[market.id] ?? {}
+
+
+    const calculatedRangeOdds =
+      supportsRange &&
+      range.min !== undefined &&
+      range.max !== undefined
+        ? calculateRangeOdds(
+            market,
+            range.min,
+            range.max
+          )
+        : null
+
+
+    return (
+      <div
+        className="player-market"
+        key={market.id}
+      >
+
+        <button
+          type="button"
+          className="market-header"
+          onClick={() =>
+            setOpenMarketId(
+              isOpen
+                ? null
+                : market.id
+            )
+          }
+        >
+          <span>
+            {isOpen ? '▼' : '▶'}
+            {' '}
+            {market.title}
+          </span>
+        </button>
+
+
+        {isOpen && (
+          <div className="player-market-body">
+
+            <h5>
+              {isWinner
+                ? 'Выберите победителя'
+                : 'Точный результат'}
+            </h5>
+
+
+            <div className="player-outcomes">
+
+              {outcomes.map((outcome) => {
+
+                const key =
+                  `exact-${outcome.id}`
+
+                return (
+                  <div
+                    className="player-outcome"
+                    key={outcome.id}
+                  >
+
+                    <div>
+                      <strong>
+                        {outcome.label}
+                      </strong>
+
+                      <span className="odds">
+                        × {Number(
+                          outcome.odds
+                        ).toFixed(2)}
+                      </span>
+                    </div>
+
+
+                    <div className="bet-controls">
+
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        placeholder="Совы"
+                        value={
+                          stakes[key] ?? ''
+                        }
+                        onChange={(e) =>
+                          setStakeValue(
+                            key,
+                            e.target.value
+                          )
+                        }
+                      />
+
+                      <button
+                        type="button"
+                        className="small-button"
+                        disabled={working}
+                        onClick={() =>
+                          placeExactBet(
+                            market,
+                            outcome
+                          )
+                        }
+                      >
+                        Поставить
+                      </button>
+
+                    </div>
+
+                  </div>
+                )
+              })}
+
+            </div>
+
+
+            {supportsRange && (
+              <div className="range-bet">
+
+                <h5>
+                  Диапазон
+                </h5>
+
+
+                <div className="range-selector">
+
+                  <label>
+                    От
+
+                    <select
+                      value={
+                        range.min ?? ''
+                      }
+                      onChange={(e) =>
+                        setRangeValue(
+                          market.id,
+                          'min',
+                          e.target.value
+                        )
+                      }
+                    >
+
+                      <option value="">
+                        —
+                      </option>
+
+                      {outcomes.map(
+                        (outcome) => {
+
+                          const value =
+                            outcome.outcome_key
+                              .split(':')[1]
+
+                          return (
+                            <option
+                              key={
+                                `min-${outcome.id}`
+                              }
+                              value={value}
+                            >
+                              {value}
+                            </option>
+                          )
+                        }
+                      )}
+
+                    </select>
+
+                  </label>
+
+
+                  <label>
+                    До
+
+                    <select
+                      value={
+                        range.max ?? ''
+                      }
+                      onChange={(e) =>
+                        setRangeValue(
+                          market.id,
+                          'max',
+                          e.target.value
+                        )
+                      }
+                    >
+
+                      <option value="">
+                        —
+                      </option>
+
+                      {outcomes.map(
+                        (outcome) => {
+
+                          const value =
+                            outcome.outcome_key
+                              .split(':')[1]
+
+                          return (
+                            <option
+                              key={
+                                `max-${outcome.id}`
+                              }
+                              value={value}
+                            >
+                              {value}
+                            </option>
+                          )
+                        }
+                      )}
+
+                    </select>
+
+                  </label>
+
+                </div>
+
+
+                <div className="range-summary">
+
+                  Расчётный коэффициент:{' '}
+
+                  <strong>
+                    {calculatedRangeOdds
+                      ? calculatedRangeOdds.toFixed(3)
+                      : '—'}
+                  </strong>
+
+                </div>
+
+
+                <div className="bet-controls">
+
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    placeholder="Совы"
+                    value={
+                      stakes[
+                        `range-${market.id}`
+                      ] ?? ''
+                    }
+                    onChange={(e) =>
+                      setStakeValue(
+                        `range-${market.id}`,
+                        e.target.value
+                      )
+                    }
+                  />
+
+                  <button
+                    type="button"
+                    className="small-button"
+                    disabled={
+                      working ||
+                      calculatedRangeOdds === null
+                    }
+                    onClick={() =>
+                      placeRangeBet(market)
+                    }
+                  >
+                    Поставить на диапазон
+                  </button>
+
+                </div>
+
+              </div>
+            )}
+
+          </div>
+        )}
+
+      </div>
+    )
+  }
+
+
+  return (
+    <section className="games-section">
+
+      <h2>Игры</h2>
+
+
+      {events.length === 0 && (
+        <p className="muted">
+          Пока нет опубликованных игр.
+        </p>
+      )}
+
+
+      <div className="player-events">
+
+        {events.map((event) => {
+
+          const participants =
+            getParticipants(event.id)
+
+          const eventMarkets =
+            getMarkets(event.id)
+
+          const isOpen =
+            openEventId === event.id
+
+          const bettingOpen =
+            event.status === 'open' &&
+            new Date() <
+              new Date(
+                event.betting_closes_at
+              )
+
+          const oddsStillChanging =
+            event.status === 'open' &&
+            new Date() <
+              new Date(
+                event.odds_change_closes_at
+              )
+
+
+          return (
+            <article
+              className="player-event"
+              key={event.id}
+            >
+
+              <button
+                type="button"
+                className="event-player-header"
+                onClick={() =>
+                  setOpenEventId(
+                    isOpen
+                      ? null
+                      : event.id
+                  )
+                }
+              >
+
+                <div>
+                  <span
+                    className={
+                      `status-badge ${event.status}`
+                    }
+                  >
+                    {event.status}
+                  </span>
+
+                  <h3>
+                    {event.title}
+                  </h3>
+                </div>
+
+                <span>
+                  {isOpen ? '▲' : '▼'}
+                </span>
+
+              </button>
+
+
+              <div className="event-times">
+
+                <span>
+                  Начало:{' '}
+                  {new Date(
+                    event.starts_at
+                  ).toLocaleString()}
+                </span>
+
+                <span>
+                  Коэффициенты фиксируются:{' '}
+                  {new Date(
+                    event.odds_change_closes_at
+                  ).toLocaleString()}
+                </span>
+
+                <span>
+                  Ставки до:{' '}
+                  {new Date(
+                    event.betting_closes_at
+                  ).toLocaleString()}
+                </span>
+
+              </div>
+
+
+              {oddsStillChanging ? (
+                <p className="line-warning">
+                  Коэффициенты ещё могут измениться.
+                </p>
+              ) : (
+                <p className="line-fixed">
+                  Линия зафиксирована.
+                </p>
+              )}
+
+
+              {isOpen && (
+                <div className="player-event-body">
+
+                  <div className="participants">
+                    <strong>
+                      Участники ({participants.length})
+                    </strong>
+
+                    <div className="participants-list">
+
+                      {participants.map(
+                        (participant) => (
+                          <span
+                            className="participant-chip"
+                            key={
+                              participant.team_id
+                            }
+                          >
+                            {participant.name}
+                          </span>
+                        )
+                      )}
+
+                    </div>
+                  </div>
+
+
+                  {!bettingOpen && (
+                    <div className="betting-closed">
+                      Приём ставок закрыт.
+                    </div>
+                  )}
+
+
+                  {bettingOpen && (
+                    <div className="player-markets">
+
+                      {eventMarkets.map(
+                        (market) =>
+                          renderMarket(market)
+                      )}
+
+                    </div>
+                  )}
+
+                </div>
+              )}
+
+            </article>
+          )
+        })}
+
+      </div>
+
+
+      {message && (
+        <div className="admin-message">
+          {message}
+        </div>
+      )}
+
+    </section>
+  )
+}
+
+export default PlayerGames
