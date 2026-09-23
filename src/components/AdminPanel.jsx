@@ -747,6 +747,7 @@ function AdminPanel() {
                       event={event}
                       participants={participants}
                       onFinished={loadData}
+                      onParticipantsChanged={loadData}
                     />
                 )}
 

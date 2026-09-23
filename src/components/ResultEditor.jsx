@@ -1,29 +1,83 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+
 
 function ResultEditor({
   event,
   participants,
   onFinished,
+  onParticipantsChanged,
 }) {
   const [winnerTeamId, setWinnerTeamId] =
     useState('')
 
-  const [results, setResults] = useState(() => {
-    const initial = {}
 
-    for (const participant of participants) {
-      initial[participant.team_id] = {
-        score: '',
-        place: '',
+  const [results, setResults] =
+    useState(() => {
+
+      const initial = {}
+
+      for (const participant of participants) {
+
+        initial[participant.team_id] = {
+          score: '',
+          place: '',
+        }
+
       }
-    }
 
-    return initial
-  })
+      return initial
 
-  const [message, setMessage] = useState('')
-  const [working, setWorking] = useState(false)
+    })
+
+
+  const [message, setMessage] =
+    useState('')
+
+  const [working, setWorking] =
+    useState(false)
+
+
+  // =========================================================
+  // Если состав изменился после того,
+  // как ResultEditor уже был открыт,
+  // добавляем новые команды в локальное состояние формы.
+  // =========================================================
+
+  useEffect(() => {
+
+    setResults((current) => {
+
+      const next = {
+        ...current,
+      }
+
+
+      for (const participant of participants) {
+
+        if (
+          !next[
+            participant.team_id
+          ]
+        ) {
+
+          next[
+            participant.team_id
+          ] = {
+            score: '',
+            place: '',
+          }
+
+        }
+
+      }
+
+
+      return next
+
+    })
+
+  }, [participants])
 
 
   function changeResult(
@@ -42,14 +96,121 @@ function ResultEditor({
   }
 
 
+  // =========================================================
+  // УБРАТЬ КОМАНДУ ПРИ ВВОДЕ РЕЗУЛЬТАТОВ
+  // =========================================================
+
+  async function removeParticipant(
+    participant
+  ) {
+    setMessage('')
+
+
+    const confirmed = window.confirm(
+      `Убрать команду «${participant.name}» из игры?\n\n` +
+      'Она считается не участвовавшей.\n\n' +
+      'Старые ставки на неё НЕ возвращаются и после завершения игры будут рассчитаны как проигравшие.\n\n' +
+      'Продолжить?'
+    )
+
+
+    if (!confirmed) {
+      return
+    }
+
+
+    setWorking(true)
+
+
+    const { error } = await supabase.rpc(
+      'remove_team_from_event',
+      {
+        p_event_id: event.id,
+
+        p_team_id:
+          Number(
+            participant.team_id
+          ),
+      }
+    )
+
+
+    setWorking(false)
+
+
+    if (error) {
+      console.error(error)
+
+      setMessage(
+        `Не удалось убрать команду: ${error.message}`
+      )
+
+      return
+    }
+
+
+    // Если удаляемая команда уже была выбрана
+    // официальным победителем —
+    // выбор автоматически сбрасывается.
+
+    if (
+      Number(winnerTeamId) ===
+      Number(participant.team_id)
+    ) {
+
+      setWinnerTeamId('')
+
+    }
+
+
+    // Убираем её из локальных результатов.
+
+    setResults((current) => {
+
+      const next = {
+        ...current,
+      }
+
+
+      delete next[
+        participant.team_id
+      ]
+
+
+      return next
+    })
+
+
+    setMessage(
+      `Команда «${participant.name}» убрана из игры.`
+    )
+
+
+    // AdminPanel заново загружает event_teams.
+    // После этого команда исчезнет и из:
+    // - таблицы результатов
+    // - списка официального победителя
+
+    if (onParticipantsChanged) {
+      await onParticipantsChanged()
+    }
+  }
+
+
+  // =========================================================
+  // ЗАВЕРШЕНИЕ ИГРЫ
+  // =========================================================
+
   async function finishEvent() {
     setMessage('')
 
 
     if (!winnerTeamId) {
+
       setMessage(
         'Выберите официального победителя.'
       )
+
       return
     }
 
@@ -58,21 +219,36 @@ function ResultEditor({
 
 
     for (const participant of participants) {
-      const result =
-        results[participant.team_id]
 
-      const score = Number(result?.score)
-      const place = Number(result?.place)
+      const result =
+        results[
+          participant.team_id
+        ]
+
+
+      const score =
+        Number(
+          result?.score
+        )
+
+
+      const place =
+        Number(
+          result?.place
+        )
 
 
       if (
         !Number.isInteger(score) ||
         score < 0 ||
-        score > event.questions_count
+        score >
+          event.questions_count
       ) {
+
         setMessage(
           `Некорректный результат команды «${participant.name}».`
         )
+
         return
       }
 
@@ -81,16 +257,21 @@ function ResultEditor({
         !Number.isInteger(place) ||
         place < 1
       ) {
+
         setMessage(
           `Некорректное место команды «${participant.name}».`
         )
+
         return
       }
 
 
       resultArray.push({
-        team_id: participant.team_id,
+        team_id:
+          participant.team_id,
+
         score,
+
         place,
       })
     }
@@ -99,6 +280,7 @@ function ResultEditor({
     const confirmed = window.confirm(
       'Завершить игру и рассчитать все ставки? Это действие нельзя просто отменить.'
     )
+
 
     if (!confirmed) {
       return
@@ -111,10 +293,16 @@ function ResultEditor({
     const { error } = await supabase.rpc(
       'finalize_event',
       {
-        p_event_id: event.id,
+        p_event_id:
+          event.id,
+
         p_winner_team_id:
-          Number(winnerTeamId),
-        p_results: resultArray,
+          Number(
+            winnerTeamId
+          ),
+
+        p_results:
+          resultArray,
       }
     )
 
@@ -147,44 +335,76 @@ function ResultEditor({
   return (
     <div className="result-editor">
 
-      <h4>Результаты игры</h4>
+      <h4>
+        Результаты игры
+      </h4>
 
+
+      {/* =========================================
+          ОФИЦИАЛЬНЫЙ ПОБЕДИТЕЛЬ
+      ========================================= */}
 
       <label>
+
         Официальный победитель
 
         <select
           value={winnerTeamId}
           onChange={(e) =>
-            setWinnerTeamId(e.target.value)
+            setWinnerTeamId(
+              e.target.value
+            )
           }
+          disabled={working}
         >
 
           <option value="">
             Выбрать команду
           </option>
 
+
           {participants.map(
             (participant) => (
+
               <option
-                key={participant.team_id}
-                value={participant.team_id}
+                key={
+                  participant.team_id
+                }
+                value={
+                  participant.team_id
+                }
               >
                 {participant.name}
               </option>
+
             )
           )}
 
         </select>
+
       </label>
 
+
+      {/* =========================================
+          РЕЗУЛЬТАТЫ
+      ========================================= */}
 
       <div className="result-table">
 
         <div className="result-table-header">
-          <span>Команда</span>
-          <span>Вопросов</span>
-          <span>Место</span>
+
+          <span>
+            Команда
+          </span>
+
+          <span>
+            Вопросов
+          </span>
+
+          <span>
+            Место
+          </span>
+
         </div>
 
 
@@ -192,24 +412,60 @@ function ResultEditor({
           (participant) => {
 
             const result =
-              results[participant.team_id] ?? {}
+              results[
+                participant.team_id
+              ] ?? {}
+
 
             return (
               <div
                 className="result-row"
-                key={participant.team_id}
+                key={
+                  participant.team_id
+                }
               >
 
-                <strong>
-                  {participant.name}
-                </strong>
+                {/* ===============================
+                    НАЗВАНИЕ + УДАЛЕНИЕ
+                =============================== */}
 
+                <div className="result-team-cell">
+
+                  <strong>
+                    {participant.name}
+                  </strong>
+
+
+                  <button
+                    type="button"
+                    className="result-remove-team"
+                    disabled={working}
+                    onClick={() =>
+                      removeParticipant(
+                        participant
+                      )
+                    }
+                  >
+                    Не пришла — убрать
+                  </button>
+
+                </div>
+
+
+                {/* ===============================
+                    ВОПРОСЫ
+                =============================== */}
 
                 <input
                   type="number"
                   min="0"
-                  max={event.questions_count}
-                  value={result.score ?? ''}
+                  max={
+                    event.questions_count
+                  }
+                  value={
+                    result.score ?? ''
+                  }
+                  disabled={working}
                   onChange={(e) =>
                     changeResult(
                       participant.team_id,
@@ -220,10 +476,17 @@ function ResultEditor({
                 />
 
 
+                {/* ===============================
+                    МЕСТО
+                =============================== */}
+
                 <input
                   type="number"
                   min="1"
-                  value={result.place ?? ''}
+                  value={
+                    result.place ?? ''
+                  }
+                  disabled={working}
                   onChange={(e) =>
                     changeResult(
                       participant.team_id,
@@ -258,13 +521,16 @@ function ResultEditor({
 
 
       {message && (
+
         <div className="admin-message">
           {message}
         </div>
+
       )}
 
     </div>
   )
 }
+
 
 export default ResultEditor
