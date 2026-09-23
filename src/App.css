@@ -1166,3 +1166,23 @@ select:focus {
     align-items: stretch;
   }
 }
+
+.late-participant-warning {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  background: #332b17;
+  border: 1px solid #66552a;
+  border-radius: 9px;
+}
+
+.late-participant-warning strong {
+  display: block;
+  margin-bottom: 5px;
+}
+
+.late-participant-warning p {
+  margin: 0;
+  color: #c9c1aa;
+  font-size: 13px;
+  line-height: 1.45;
+}

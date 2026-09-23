@@ -18,15 +18,65 @@ function EventTeamManager({
     useState(false)
 
 
-  const canAddTeam =
-    event.status === 'draft' ||
-    (
-      event.status === 'open' &&
-      event.odds_change_closes_at &&
-      new Date() <
-        new Date(event.odds_change_closes_at)
-    )
+  // =========================================================
+  // ВРЕМЕННЫЕ РЕЖИМЫ
+  // =========================================================
 
+  const now = new Date()
+
+
+  const isDraft =
+    event.status === 'draft'
+
+
+  const isOpen =
+    event.status === 'open'
+
+
+  const isLocked =
+    event.status === 'locked'
+
+
+  // Линия ещё может изменяться.
+  const lineEditingOpen =
+    isOpen &&
+    event.odds_change_closes_at &&
+    now <
+      new Date(
+        event.odds_change_closes_at
+      )
+
+
+  // Ставки уже закрыты.
+  //
+  // В этом режиме команду можно добавить,
+  // но только в результаты.
+  const lateParticipantMode =
+    (
+      isOpen ||
+      isLocked
+    ) &&
+    event.betting_closes_at &&
+    now >=
+      new Date(
+        event.betting_closes_at
+      )
+
+
+  // Добавлять можно:
+  //
+  // 1. В draft
+  // 2. Пока редактируется линия
+  // 3. После закрытия ставок как позднего участника
+  const canAddTeam =
+    isDraft ||
+    lineEditingOpen ||
+    lateParticipantMode
+
+
+  // =========================================================
+  // КОМАНДЫ, КОТОРЫЕ ЕЩЁ НЕ УЧАСТВУЮТ
+  // =========================================================
 
   const availableTeams = useMemo(() => {
 
@@ -34,7 +84,9 @@ function EventTeamManager({
       new Set(
         participants.map(
           (participant) =>
-            Number(participant.team_id)
+            Number(
+              participant.team_id
+            )
         )
       )
 
@@ -50,16 +102,23 @@ function EventTeamManager({
   }, [allTeams, participants])
 
 
+  // Если сейчас нельзя менять состав,
+  // блок вообще не показываем.
   if (!canAddTeam) {
     return null
   }
 
+
+  // =========================================================
+  // ДОБАВЛЕНИЕ КОМАНДЫ
+  // =========================================================
 
   async function addTeam() {
     setMessage('')
 
 
     if (!selectedTeamId) {
+
       setMessage(
         'Сначала выберите команду.'
       )
@@ -68,11 +127,38 @@ function EventTeamManager({
     }
 
 
-    if (event.status === 'open') {
+    // -------------------------------------------------------
+    // ПОЗДНИЙ УЧАСТНИК
+    // -------------------------------------------------------
+
+    if (lateParticipantMode) {
 
       const confirmed = window.confirm(
-        'Игра уже опубликована. После добавления команды рынок победителя, все рынки мест и рынки новой команды временно закроются до ввода новых коэффициентов. Продолжить?'
+        'Ставки на эту игру уже закрыты.\n\n' +
+        'Команда будет добавлена только как участник результатов.\n\n' +
+        'Для неё НЕ будут созданы коэффициенты и рынки, и поставить на неё уже нельзя.\n\n' +
+        'Продолжить?'
       )
+
+
+      if (!confirmed) {
+        return
+      }
+
+
+    // -------------------------------------------------------
+    // OPEN, НО ЛИНИЯ ЕЩЁ РЕДАКТИРУЕТСЯ
+    // -------------------------------------------------------
+
+    } else if (isOpen) {
+
+      const confirmed = window.confirm(
+        'Игра уже опубликована.\n\n' +
+        'После добавления команды рынок победителя, все рынки мест и рынки новой команды временно закроются.\n\n' +
+        'После этого нужно будет заполнить новые коэффициенты и нажать «Возобновить рынки».\n\n' +
+        'Продолжить?'
+      )
+
 
       if (!confirmed) {
         return
@@ -88,6 +174,7 @@ function EventTeamManager({
       'add_team_to_event',
       {
         p_event_id: event.id,
+
         p_team_id:
           Number(selectedTeamId),
       }
@@ -100,9 +187,25 @@ function EventTeamManager({
     if (error) {
       console.error(error)
 
-      setMessage(
-        `Не удалось добавить команду: ${error.message}`
-      )
+
+      if (
+        error.message?.includes(
+          'while betting is still open'
+        )
+      ) {
+
+        setMessage(
+          'Сейчас команду добавить нельзя: изменение коэффициентов уже закрыто, но приём ставок ещё продолжается.'
+        )
+
+      } else {
+
+        setMessage(
+          `Не удалось добавить команду: ${error.message}`
+        )
+
+      }
+
 
       return
     }
@@ -111,11 +214,23 @@ function EventTeamManager({
     setSelectedTeamId('')
 
 
-    if (event.status === 'open') {
+    // -------------------------------------------------------
+    // СООБЩЕНИЕ ПОСЛЕ УСПЕШНОГО ДОБАВЛЕНИЯ
+    // -------------------------------------------------------
+
+    if (lateParticipantMode) {
+
+      setMessage(
+        'Поздний участник добавлен. Команда появится в форме результатов, но рынки и коэффициенты для неё созданы не были.'
+      )
+
+
+    } else if (isOpen) {
 
       setMessage(
         'Команда добавлена. Заполните новые коэффициенты в редакторе ниже, сохраните их, затем нажмите «Возобновить рынки».'
       )
+
 
     } else {
 
@@ -126,23 +241,32 @@ function EventTeamManager({
     }
 
 
+    // Перезагружаем данные AdminPanel.
     if (onChanged) {
       await onChanged()
     }
   }
 
 
+  // =========================================================
+  // ВОЗОБНОВЛЕНИЕ РЫНКОВ
+  //
+  // Используется ТОЛЬКО когда команда добавлена
+  // во время ещё редактируемой линии.
+  // =========================================================
+
   async function resumeMarkets() {
     setMessage('')
     setWorking(true)
 
 
-    const { data, error } = await supabase.rpc(
-      'resume_event_markets',
-      {
-        p_event_id: event.id,
-      }
-    )
+    const { data, error } =
+      await supabase.rpc(
+        'resume_event_markets',
+        {
+          p_event_id: event.id,
+        }
+      )
 
 
     setWorking(false)
@@ -150,6 +274,7 @@ function EventTeamManager({
 
     if (error) {
       console.error(error)
+
 
       if (
         error.message?.includes(
@@ -169,6 +294,7 @@ function EventTeamManager({
 
       }
 
+
       return
     }
 
@@ -184,13 +310,47 @@ function EventTeamManager({
   }
 
 
+  // =========================================================
+  // ИНТЕРФЕЙС
+  // =========================================================
+
   return (
     <div className="event-team-manager">
 
       <h4>
-        Управление участниками
+        {lateParticipantMode
+          ? 'Поздний участник'
+          : 'Управление участниками'}
       </h4>
 
+
+      {/* =========================================
+          ПОЯСНЕНИЕ ДЛЯ ПОЗДНЕГО УЧАСТНИКА
+      ========================================= */}
+
+      {lateParticipantMode && (
+
+        <div className="late-participant-warning">
+
+          <strong>
+            Ставки уже закрыты.
+          </strong>
+
+          <p>
+            Добавленная сейчас команда будет
+            участвовать только в результатах игры.
+            Для неё не будут создаваться рынки
+            и коэффициенты.
+          </p>
+
+        </div>
+
+      )}
+
+
+      {/* =========================================
+          ВЫБОР КОМАНДЫ
+      ========================================= */}
 
       <div className="event-team-manager-controls">
 
@@ -237,26 +397,47 @@ function EventTeamManager({
             !selectedTeamId
           }
         >
-          + Добавить команду
+
+          {lateParticipantMode
+            ? '+ Добавить в результаты'
+            : '+ Добавить команду'}
+
         </button>
 
       </div>
 
 
       {availableTeams.length === 0 && (
+
         <p className="muted small-text">
-          Все активные команды уже участвуют в игре.
+          Все активные команды уже участвуют
+          в игре.
         </p>
+
       )}
 
 
-      {event.status === 'open' && (
+      {/* =========================================
+          ВОЗОБНОВЛЕНИЕ ЛИНИИ
+
+          Показываем ТОЛЬКО:
+          OPEN + линия ещё редактируется.
+
+          Для позднего участника эта кнопка
+          совершенно не нужна.
+      ========================================= */}
+
+      {isOpen &&
+        lineEditingOpen &&
+        !lateParticipantMode && (
 
         <div className="published-team-controls">
 
           <p className="muted small-text">
-            После добавления команды сначала заполните
-            все появившиеся пустые коэффициенты.
+            Если вы добавили новую команду,
+            заполните все появившиеся пустые
+            коэффициенты перед возобновлением
+            рынков.
           </p>
 
 
@@ -274,10 +455,16 @@ function EventTeamManager({
       )}
 
 
+      {/* =========================================
+          СООБЩЕНИЯ
+      ========================================= */}
+
       {message && (
+
         <div className="admin-message">
           {message}
         </div>
+
       )}
 
     </div>
