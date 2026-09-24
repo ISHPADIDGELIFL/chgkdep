@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Turnstile } from '@marsidev/react-turnstile'
 
 import { supabase } from './lib/supabaseClient'
 
@@ -20,6 +21,15 @@ function App() {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+
+  const [captchaToken, setCaptchaToken] =
+  useState(null)
+
+  const [turnstileKey, setTurnstileKey] =
+    useState(0)
+
+  const turnstileSiteKey =
+    import.meta.env.VITE_TURNSTILE_SITE_KEY
 
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
@@ -123,37 +133,166 @@ function App() {
     }
 
 
-    const { data, error } =
-      await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-
-        options: {
-          data: {
-            username: username.trim(),
-          },
-        },
-      })
-
-
-    if (error) {
-      console.error(error)
-
-      setMessage(error.message)
+    if (!captchaToken) {
+      setMessage(
+        'Проверка браузера ещё не завершена. Подождите секунду и попробуйте снова.'
+      )
 
       return
     }
 
 
-    if (data.session) {
-      setMessage(
-        'Аккаунт создан. Вы вошли.'
+    // =========================================================
+    // РЕГИСТРАЦИЯ ТЕПЕРЬ ИДЁТ НЕ ЧЕРЕЗ auth.signUp,
+    // А ЧЕРЕЗ НАШУ ЗАЩИЩЁННУЮ EDGE FUNCTION
+    // =========================================================
+
+    const {
+      data,
+      error,
+    } = await supabase.functions.invoke(
+      'register-user',
+      {
+        body: {
+
+          username:
+            username.trim(),
+
+          email:
+            email.trim(),
+
+          password,
+
+          captchaToken,
+
+        },
+      }
+    )
+
+
+    // Turnstile token одноразовый.
+    // После попытки выдаём новый challenge.
+
+    setCaptchaToken(null)
+
+    setTurnstileKey(
+      (current) =>
+        current + 1
+    )
+
+
+    if (error) {
+
+      console.error(
+        'REGISTER FUNCTION ERROR:',
+        error
       )
-    } else {
-      setMessage(
-        'Аккаунт создан.'
+
+      console.error(
+        'REGISTER FUNCTION DATA:',
+        data
       )
+
+
+      let errorMessage =
+        'Не удалось связаться с сервером регистрации.'
+
+
+      // Если Edge Function запустилась,
+      // но вернула ошибку 400 / 401 / 403 / 500,
+      // попробуем прочитать настоящий ответ.
+
+      if (error.context) {
+
+        try {
+
+          const functionError =
+            await error.context.clone().json()
+
+
+          console.error(
+            'EDGE FUNCTION RESPONSE:',
+            functionError
+          )
+
+
+          if (functionError?.message) {
+
+            errorMessage =
+              functionError.message
+
+          }
+
+        } catch {
+
+          try {
+
+            const functionText =
+              await error.context.clone().text()
+
+
+            console.error(
+              'EDGE FUNCTION TEXT:',
+              functionText
+            )
+
+          } catch {
+            // ничего
+          }
+
+        }
+
+      }
+
+
+      setMessage(errorMessage)
+
+      return
     }
+
+
+    if (!data?.ok) {
+
+      setMessage(
+        data?.message ??
+        'Не удалось создать аккаунт.'
+      )
+
+      return
+    }
+
+
+    // =========================================================
+    // АККАУНТ СОЗДАН.
+    // СРАЗУ ВХОДИМ КАК РАНЬШЕ.
+    // =========================================================
+
+    const {
+      error: loginError,
+    } =
+      await supabase.auth
+        .signInWithPassword({
+          email:
+            email.trim(),
+
+          password,
+        })
+
+
+    if (loginError) {
+      console.error(loginError)
+
+      setMessage(
+        'Аккаунт создан, но автоматически войти не удалось. Попробуйте войти вручную.'
+      )
+
+      setMode('login')
+
+      return
+    }
+
+
+    setMessage('')
   }
 
 
@@ -595,6 +734,40 @@ function App() {
             />
 
           </label>
+
+          {mode === 'register' && (
+
+            <div className="turnstile-container">
+
+              <Turnstile
+                key={turnstileKey}
+
+                siteKey={
+                  turnstileSiteKey
+                }
+
+                onSuccess={(token) => {
+                  setCaptchaToken(token)
+                }}
+
+                onExpire={() => {
+                  setCaptchaToken(null)
+                }}
+
+                onError={() => {
+                  setCaptchaToken(null)
+                }}
+
+                options={{
+                  theme: 'dark',
+                  size: 'flexible',
+                  appearance: 'interaction-only',
+                }}
+              />
+
+            </div>
+
+          )}
 
 
           <button

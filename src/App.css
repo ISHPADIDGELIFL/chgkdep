@@ -1294,3 +1294,73 @@ select:focus {
   }
 
 }
+
+.manager-participants {
+  margin-bottom: 16px;
+}
+
+.manager-participants-title {
+  display: block;
+  margin-bottom: 8px;
+  color: #aeb5c2;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.manager-participants-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.manager-participant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  background: #1d2128;
+  border: 1px solid #303540;
+  border-radius: 8px;
+}
+
+.remove-team-button,
+.result-remove-team {
+  border: 1px solid #693c3c;
+  background: #351d1d;
+  color: #e8a0a0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.remove-team-button {
+  padding: 6px 10px;
+}
+
+.remove-team-button:hover,
+.result-remove-team:hover {
+  background: #472323;
+}
+
+.remove-team-button:disabled,
+.result-remove-team:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.result-team-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.result-remove-team {
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+.turnstile-container {
+  width: 100%;
+  margin: 10px 0 14px;
+}
