@@ -230,6 +230,48 @@ function EventTeamManager({
     }
   }
 
+  async function toggleJunior(
+    participant
+  ) {
+
+    setMessage('')
+
+
+    const newValue =
+      !participant.is_junior
+
+
+    const {
+      error,
+    } = await supabase.rpc(
+      'set_event_team_junior',
+      {
+        p_event_id:
+          event.id,
+
+        p_team_id:
+          participant.team_id,
+
+        p_is_junior:
+          newValue,
+      }
+    )
+
+
+    if (error) {
+
+      console.error(error)
+
+      setMessage(
+        `Не удалось изменить младший зачёт: ${error.message}`
+      )
+
+      return
+    }
+
+
+    await onChanged()
+  }
 
   // =========================================================
   // УБРАТЬ НЕ ПРИШЕДШУЮ КОМАНДУ
@@ -364,55 +406,99 @@ function EventTeamManager({
           ТЕКУЩИЕ УЧАСТНИКИ
       ========================================= */}
 
-      {canRemoveTeam && (
+  {participants.length > 0 && (
 
-        <div className="manager-participants">
+    <div className="manager-participants">
 
-          <span className="manager-participants-title">
-            Текущие участники
-          </span>
-
-
-          <div className="manager-participants-list">
-
-            {participants.map(
-              (participant) => (
-
-                <div
-                  className="manager-participant"
-                  key={
-                    participant.team_id
-                  }
-                >
-
-                  <span>
-                    {participant.name}
-                  </span>
+      <span className="manager-participants-title">
+        Текущие участники
+      </span>
 
 
-                  <button
-                    type="button"
-                    className="remove-team-button"
-                    disabled={working}
-                    onClick={() =>
-                      removeTeam(
-                        participant
-                      )
-                    }
-                  >
-                    Убрать
-                  </button>
+      <div className="manager-participants-list">
 
-                </div>
+        {participants.map(
+          (participant) => (
 
-              )
-            )}
+            <div
+              className="manager-participant"
+              key={
+                participant.team_id
+              }
+            >
 
-          </div>
+              <div className="manager-participant-info">
 
-        </div>
+                <span className="manager-participant-name">
+                  {participant.name}
+                </span>
 
-      )}
+
+                {isDraft && (
+
+                  <label className="junior-checkbox">
+
+                    <input
+                      type="checkbox"
+                      checked={
+                        Boolean(
+                          participant.is_junior
+                        )
+                      }
+                      disabled={working}
+                      onChange={() =>
+                        toggleJunior(
+                          participant
+                        )
+                      }
+                    />
+
+                    <span>
+                      Младший зачёт
+                    </span>
+
+                  </label>
+
+                )}
+
+
+                {!isDraft &&
+                  participant.is_junior && (
+
+                    <span className="junior-badge">
+                      Младший зачёт
+                    </span>
+
+                  )}
+
+              </div>
+
+
+              {canRemoveTeam && (
+              <button
+                type="button"
+                className="remove-team-button"
+                disabled={working}
+                onClick={() =>
+                  removeTeam(
+                    participant
+                  )
+                }
+              >
+                Убрать
+              </button>
+              )}
+
+            </div>
+
+          )
+        )}
+
+      </div>
+
+    </div>
+
+  )}
 
 
       {/* =========================================

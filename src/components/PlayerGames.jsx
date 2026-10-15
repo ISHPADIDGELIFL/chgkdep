@@ -7,6 +7,7 @@ function PlayerGames({ onBalanceChanged }) {
   const [eventTeams, setEventTeams] = useState([])
 
   const [markets, setMarkets] = useState([])
+  const [gameResults, setGameResults] = useState({})
 
   const [openEventId, setOpenEventId] = useState(null)
   const [openMarketId, setOpenMarketId] = useState(null)
@@ -112,6 +113,27 @@ function PlayerGames({ onBalanceChanged }) {
   }
 
 
+  useEffect(() => {
+    let active = true
+    async function refreshResults() {
+      const { data, error } = await supabase.rpc('get_game_results')
+      if (!active) return
+      if (error) {
+        setGameResults({})
+        return
+      }
+      setGameResults(Object.fromEntries((data ?? []).map((r) => [r.event_id, r])))
+    }
+    refreshResults()
+    const timer = window.setInterval(refreshResults, 10000)
+    window.addEventListener('focus', refreshResults)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshResults)
+    }
+  }, [])
+
   function getTeamName(teamId) {
     return (
       teams.find(
@@ -133,11 +155,7 @@ function PlayerGames({ onBalanceChanged }) {
   }
 
   function getResultsForEvent(eventId) {
-    return eventTeams
-      .filter(
-        (participant) =>
-          participant.event_id === eventId
-      )
+    return (gameResults[eventId]?.results ?? [])
       .map((participant) => ({
         ...participant,
 
@@ -245,6 +263,15 @@ function PlayerGames({ onBalanceChanged }) {
     minValue,
     maxValue
   ) {
+    if (
+      minValue === '' || maxValue === '' ||
+      !Number.isInteger(Number(minValue)) ||
+      !Number.isInteger(Number(maxValue)) ||
+      Number(minValue) > Number(maxValue)
+    ) {
+      return null
+    }
+
     const outcomes =
       sortOutcomes(market.outcomes)
         .filter(
@@ -407,6 +434,8 @@ function PlayerGames({ onBalanceChanged }) {
 
 
     if (
+      values.min === '' ||
+      values.max === '' ||
       !Number.isInteger(minValue) ||
       !Number.isInteger(maxValue)
     ) {
@@ -514,7 +543,11 @@ function PlayerGames({ onBalanceChanged }) {
     const isWinner =
       market.type === 'winner'
 
+    const isWinnerScore =
+      market.type === 'winner_score_exact'
+
     const supportsRange =
+      isWinnerScore ||
       market.type === 'team_score_exact' ||
       market.type === 'team_place_exact'
 
@@ -566,6 +599,8 @@ function PlayerGames({ onBalanceChanged }) {
         {isOpen && (
           <div className="player-market-body">
 
+            {!isWinnerScore && (
+              <>
             <h5>
               {isWinner
                 ? 'Выберите победителя'
@@ -640,12 +675,22 @@ function PlayerGames({ onBalanceChanged }) {
             </div>
 
 
+              </>
+            )}
+
             {supportsRange && (
               <div className="range-bet">
 
                 <h5>
-                  Диапазон
+                  {isWinnerScore ? 'Количество вопросов победителя' : 'Диапазон'}
                 </h5>
+
+                {isWinnerScore && (
+                  <p className="muted small-text">
+                    Выберите диапазон включительно. Например, 10–10 — ровно
+                    10 вопросов, 10–12 — от 10 до 12 вопросов.
+                  </p>
+                )}
 
 
                 <div className="range-selector">
@@ -839,9 +884,9 @@ function PlayerGames({ onBalanceChanged }) {
             getResultsForEvent(event.id)
 
           const winnerName =
-            event.winner_team_id
+            gameResults[event.id]?.winner_team_id
               ? getTeamName(
-                  event.winner_team_id
+                  gameResults[event.id]?.winner_team_id
                 )
               : null
 
@@ -963,7 +1008,18 @@ function PlayerGames({ onBalanceChanged }) {
                       РЕЗУЛЬТАТЫ ЗАВЕРШЁННОЙ ИГРЫ
                   ========================================= */}
 
-                  {isFinished && (
+                  {isFinished && (!gameResults[event.id] || gameResults[event.id].results_hidden) && (
+                    <div className="finished-event-results">
+                      <h3>Результаты игры</h3>
+                      <p className="muted">
+                        {gameResults[event.id]?.reveal_at
+                          ? 'Результаты откроются ' + new Date(gameResults[event.id].reveal_at).toLocaleString('ru-RU')
+                          : 'Результаты пока недоступны. Обновляем данные…'}
+                      </p>
+                    </div>
+                  )}
+
+                  {isFinished && gameResults[event.id] && !gameResults[event.id].results_hidden && (
                     <div className="finished-event-results">
 
                       <div className="finished-result-heading">

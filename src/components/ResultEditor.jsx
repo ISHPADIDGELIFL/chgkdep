@@ -31,6 +31,8 @@ function ResultEditor({
     })
 
 
+  const [revealAt, setRevealAt] = useState('')
+
   const [message, setMessage] =
     useState('')
 
@@ -215,6 +217,12 @@ function ResultEditor({
     }
 
 
+    const revealDate = new Date(revealAt)
+    if (!revealAt || !Number.isFinite(revealDate.getTime()) || revealDate <= new Date()) {
+      setMessage('Укажите будущую дату и время раскрытия результатов.')
+      return
+    }
+
     const resultArray = []
 
 
@@ -239,6 +247,7 @@ function ResultEditor({
 
 
       if (
+        result?.score === '' ||
         !Number.isInteger(score) ||
         score < 0 ||
         score >
@@ -291,7 +300,7 @@ function ResultEditor({
 
 
     const { error } = await supabase.rpc(
-      'finalize_event',
+      'finalize_event_with_visibility',
       {
         p_event_id:
           event.id,
@@ -303,6 +312,7 @@ function ResultEditor({
 
         p_results:
           resultArray,
+        p_results_reveal_at: revealDate.toISOString(),
       }
     )
 
@@ -322,7 +332,7 @@ function ResultEditor({
 
 
     setMessage(
-      'Игра завершена. Ставки рассчитаны.'
+      'Игра завершена. Ставки рассчитаны. Результаты откроются в указанное время.'
     )
 
 
@@ -509,6 +519,17 @@ function ResultEditor({
         Победитель выбирается отдельно.
       </p>
 
+
+      <label>
+        Показать результаты пользователям
+        <input type="datetime-local" value={revealAt}
+          onChange={(e) => setRevealAt(e.target.value)} disabled={working} required />
+      </label>
+      <p className="muted small-text">
+        Время в вашем часовом поясе ({Intl.DateTimeFormat().resolvedOptions().timeZone}).
+        До этой даты результаты видят только администраторы.
+        Баланс, итоги ставок и уведомления обновятся сразу после завершения игры.
+      </p>
 
       <button
         type="button"

@@ -65,7 +65,9 @@ function AdminPanel() {
     const { data: eventTeamsData, error: eventTeamsError } =
       await supabase
         .from('event_teams')
-        .select('event_id, team_id, score, place')
+        .select(
+          'event_id, team_id, score, place, is_junior'
+        )
 
     if (eventTeamsError) {
       console.error(eventTeamsError)
