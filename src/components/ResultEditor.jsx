@@ -102,6 +102,25 @@ function ResultEditor({
   // УБРАТЬ КОМАНДУ ПРИ ВВОДЕ РЕЗУЛЬТАТОВ
   // =========================================================
 
+  async function toggleJunior(participant) {
+    setMessage('')
+    setWorking(true)
+    try {
+      const { error } = await supabase.rpc('set_event_team_junior', {
+        p_event_id: event.id,
+        p_team_id: participant.team_id,
+        p_is_junior: !participant.is_junior,
+      })
+      if (error) throw error
+      await onParticipantsChanged()
+      setMessage('Отметка младшего зачёта сохранена.')
+    } catch (error) {
+      setMessage(`Не удалось сохранить младший зачёт: ${error.message}`)
+    } finally {
+      setWorking(false)
+    }
+  }
+
   async function removeParticipant(
     participant
   ) {
@@ -446,6 +465,17 @@ function ResultEditor({
                   </strong>
 
 
+                  <label className="junior-checkbox">
+                    <input
+                      type="checkbox"
+                      aria-label={`Младший зачёт: ${participant.name}`}
+                      checked={Boolean(participant.is_junior)}
+                      disabled={working}
+                      onChange={() => toggleJunior(participant)}
+                    />
+                    <span>Младший зачёт</span>
+                  </label>
+
                   <button
                     type="button"
                     className="result-remove-team"
@@ -515,6 +545,7 @@ function ResultEditor({
 
 
       <p className="muted small-text">
+        Отметки младшего зачёта сохраняются сразу.
         Одинаковые места разрешены.
         Победитель выбирается отдельно.
       </p>
