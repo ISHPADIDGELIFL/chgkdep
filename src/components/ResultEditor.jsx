@@ -8,6 +8,8 @@ function ResultEditor({
   onFinished,
   onParticipantsChanged,
 }) {
+  const [juniorWinnerTeamId, setJuniorWinnerTeamId] = useState('')
+
   const [winnerTeamId, setWinnerTeamId] =
     useState('')
 
@@ -236,6 +238,14 @@ function ResultEditor({
     }
 
 
+    const juniorParticipants = participants.filter((p) => p.is_junior)
+    if (juniorParticipants.length > 0 && !juniorParticipants.some(
+      (p) => Number(p.team_id) === Number(juniorWinnerTeamId)
+    )) {
+      setMessage('Выберите официального победителя младшего зачёта.')
+      return
+    }
+
     const revealDate = new Date(revealAt)
     if (!revealAt || !Number.isFinite(revealDate.getTime()) || revealDate <= new Date()) {
       setMessage('Укажите будущую дату и время раскрытия результатов.')
@@ -301,6 +311,8 @@ function ResultEditor({
         score,
 
         place,
+        is_junior_winner: Boolean(participant.is_junior) &&
+          Number(participant.team_id) === Number(juniorWinnerTeamId),
       })
     }
 
@@ -417,6 +429,23 @@ function ResultEditor({
       {/* =========================================
           РЕЗУЛЬТАТЫ
       ========================================= */}
+
+      {participants.some((p) => p.is_junior) && (
+        <label>
+          Официальный победитель младшего зачёта
+          <select
+            value={participants.some((p) => p.is_junior &&
+              Number(p.team_id) === Number(juniorWinnerTeamId)) ? juniorWinnerTeamId : ''}
+            onChange={(e) => setJuniorWinnerTeamId(e.target.value)}
+            disabled={working}
+          >
+            <option value="">Выбрать команду младшего зачёта</option>
+            {participants.filter((p) => p.is_junior).map((p) => (
+              <option key={p.team_id} value={p.team_id}>{p.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <div className="result-table">
 

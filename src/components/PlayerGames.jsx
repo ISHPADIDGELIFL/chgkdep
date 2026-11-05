@@ -541,7 +541,7 @@ function PlayerGames({ onBalanceChanged }) {
       sortOutcomes(market.outcomes)
 
     const isWinner =
-      market.type === 'winner'
+      market.type === 'winner' || market.type === 'junior_winner'
 
     const isWinnerScore =
       market.type === 'winner_score_exact'
@@ -599,7 +599,7 @@ function PlayerGames({ onBalanceChanged }) {
         {isOpen && (
           <div className="player-market-body">
 
-            {!isWinnerScore && (
+            {!supportsRange && (
               <>
             <h5>
               {isWinner
