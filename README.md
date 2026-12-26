@@ -1,16 +1,41 @@
-# React + Vite
+# CHGKdep · ЧГКдэп
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+CHGKdep is a Russian-language prediction game for Riga’s school *What? Where? When?* quiz league. Players use virtual points called «совы» (owls) to predict team scores, placements and winners. No real money is involved.
 
-Currently, two official plugins are available:
+## How a round works
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. An organizer creates an event, adds teams and sets the prediction deadline and odds.
+2. Players choose an outcome or a numerical range. The app records the odds at the time of each prediction.
+3. Organizers enter scores and mark teams eligible for the junior division. A team can compete in both the overall and junior standings.
+4. Organizers can delay the results reveal. Players can review their predictions, notifications and leaderboard positions.
 
-## React Compiler
+## Run the frontend locally
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Use Node.js 24 and npm. From the repository root, run `npm ci`. Create an untracked `.env.local` file with values from your own development environment.
 
-## Expanding the Oxlint configuration
+~~~dotenv
+VITE_SUPABASE_URL=
+VITE_SUPABASE_PUBLISHABLE_KEY=
+VITE_TURNSTILE_SITE_KEY=
+~~~
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Run `npm run dev` and open the local URL printed by Vite. Use `npm run lint` for static checks and `npm run build` for a production build.
+
+All `VITE_` variables are visible in the browser. Use only a Supabase publishable key and a Cloudflare Turnstile site key. Keep privileged keys and Turnstile secrets on the server.
+
+## Backend requirements
+
+The React client expects an existing Supabase project with Auth, the league schema, database functions and row-level security policies. The SQL migrations in this repository extend that schema. They cannot bootstrap an empty database. Configure Turnstile in Supabase Auth and register your development hostname in Cloudflare.
+
+Before deploying, verify that database permissions enforce organizer roles, protect balances and restrict players to their own private records. Use a disposable test database for SQL checks.
+
+## Where to start
+
+- `src/components/PlayerGames.jsx` handles prediction entry and game results.
+- `src/components/ResultEditor.jsx` handles score entry and junior eligibility.
+- `supabase/migrations/` contains changes to settlement, score ranges and delayed results.
+- `supabase/tests/` contains SQL regression checks. Review each script’s prerequisites before running it.
+
+## License
+
+[MIT](LICENSE)
