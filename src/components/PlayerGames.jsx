@@ -2,6 +2,11 @@ import MarketBrowser from './MarketBrowser'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
+const plural = new Intl.PluralRules('ru')
+function quantity(n, one, few, many) {
+  return n + ' ' + (({ one, few })[plural.select(n)] ?? many)
+}
+
 function formatTime(date) {
   return new Date(date).toLocaleString('ru-RU', {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
@@ -950,8 +955,8 @@ function PlayerGames({ onBalanceChanged }) {
 
               <div className="event-times">
                 <span>{formatTime(event.starts_at)}</span>
-                <span>{event.questions_count} вопросов</span>
-                <span>{participants.length} команд</span>
+                <span>{quantity(event.questions_count, 'вопрос', 'вопроса', 'вопросов')}</span>
+                <span>{quantity(participants.length, 'команда', 'команды', 'команд')}</span>
                 {bettingOpen && <span>Ставки до {formatTime(event.betting_closes_at)}</span>}
               </div>
 
