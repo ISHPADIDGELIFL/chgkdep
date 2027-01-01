@@ -1,5 +1,12 @@
+import MarketBrowser from './MarketBrowser'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+
+function formatTime(date) {
+  return new Date(date).toLocaleString('ru-RU', {
+    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+}
 
 function PlayerGames({ onBalanceChanged }) {
   const [events, setEvents] = useState([])
@@ -19,98 +26,99 @@ function PlayerGames({ onBalanceChanged }) {
   const [working, setWorking] = useState(false)
 
   useEffect(() => {
+    async function loadGames() {
+      const { data: eventsData, error: eventsError } =
+        await supabase
+          .from('events')
+          .select(`
+            id,
+            title,
+            questions_count,
+            starts_at,
+            odds_change_closes_at,
+            betting_closes_at,
+            status,
+            winner_team_id
+          `)
+          .neq('status', 'draft')
+          .order('starts_at', { ascending: false })
+          .order('id', { ascending: false })
+
+      if (eventsError) {
+        console.error(eventsError)
+        setMessage(
+          `Ошибка загрузки игр: ${eventsError.message}`
+        )
+        return
+      }
+
+
+      const { data: teamsData, error: teamsError } =
+        await supabase
+          .from('teams')
+          .select('id, name')
+          .order('name')
+
+      if (teamsError) {
+        console.error(teamsError)
+        return
+      }
+
+
+      const {
+        data: eventTeamsData,
+        error: eventTeamsError,
+      } = await supabase
+        .from('event_teams')
+        .select(`
+          event_id,
+          team_id,
+          city, is_junior, is_estonian
+        `)
+
+      if (eventTeamsError) {
+        console.error(eventTeamsError)
+        return
+      }
+
+
+      const openIds = (eventsData ?? []).filter(e => e.status === 'open').map(e => e.id)
+      const { data: marketsData, error: marketsError } = openIds.length
+        ? await supabase
+          .from('markets')
+          .select(`
+            id,
+            event_id,
+            type,
+            team_id,
+            title,
+            active,
+            outcomes (
+              id,
+              outcome_key,
+              label,
+              odds,
+              active
+            )
+          `)
+          .in('event_id', openIds)
+          .eq('active', true)
+          .order('id')
+        : { data: [] }
+
+      if (marketsError) {
+        console.error(marketsError)
+        return
+      }
+
+
+      setEvents(eventsData ?? [])
+      setTeams(teamsData ?? [])
+      setEventTeams(eventTeamsData ?? [])
+      setMarkets(marketsData ?? [])
+    }
     loadGames()
   }, [])
-
-
-  async function loadGames() {
-    const { data: eventsData, error: eventsError } =
-      await supabase
-        .from('events')
-        .select(`
-          id,
-          title,
-          questions_count,
-          starts_at,
-          odds_change_closes_at,
-          betting_closes_at,
-          status,
-          winner_team_id
-        `)
-        .neq('status', 'draft')
-        .order('starts_at', { ascending: true })
-
-    if (eventsError) {
-      console.error(eventsError)
-      setMessage(
-        `Ошибка загрузки игр: ${eventsError.message}`
-      )
-      return
-    }
-
-
-    const { data: teamsData, error: teamsError } =
-      await supabase
-        .from('teams')
-        .select('id, name')
-        .order('name')
-
-    if (teamsError) {
-      console.error(teamsError)
-      return
-    }
-
-
-    const {
-      data: eventTeamsData,
-      error: eventTeamsError,
-    } = await supabase
-      .from('event_teams')
-      .select(`
-        event_id,
-        team_id,
-        score,
-        place
-      `)
-
-    if (eventTeamsError) {
-      console.error(eventTeamsError)
-      return
-    }
-
-
-    const { data: marketsData, error: marketsError } =
-      await supabase
-        .from('markets')
-        .select(`
-          id,
-          event_id,
-          type,
-          team_id,
-          title,
-          active,
-          outcomes (
-            id,
-            outcome_key,
-            label,
-            odds,
-            active
-          )
-        `)
-        .eq('active', true)
-        .order('id')
-
-    if (marketsError) {
-      console.error(marketsError)
-      return
-    }
-
-
-    setEvents(eventsData ?? [])
-    setTeams(teamsData ?? [])
-    setEventTeams(eventTeamsData ?? [])
-    setMarkets(marketsData ?? [])
-  }
 
 
   useEffect(() => {
@@ -541,15 +549,15 @@ function PlayerGames({ onBalanceChanged }) {
       sortOutcomes(market.outcomes)
 
     const isWinner =
-      market.type === 'winner' || market.type === 'junior_winner'
+      ['winner', 'junior_winner', 'estonia_winner'].includes(market.type)
 
     const isWinnerScore =
-      market.type === 'winner_score_exact'
+      ['winner_score_exact', 'junior_winner_score', 'estonia_winner_score'].includes(market.type)
 
     const supportsRange =
       isWinnerScore ||
       market.type === 'team_score_exact' ||
-      market.type === 'team_place_exact'
+      ['team_place_exact', 'estonia_place'].includes(market.type)
 
     const isOpen =
       openMarketId === market.id
@@ -604,7 +612,7 @@ function PlayerGames({ onBalanceChanged }) {
             <h5>
               {isWinner
                 ? 'Выберите победителя'
-                : 'Точный результат'}
+                : market.type === 'riga_top3' ? 'Число команд на трёх призовых позициях' : 'Выберите город'}
             </h5>
 
 
@@ -629,7 +637,7 @@ function PlayerGames({ onBalanceChanged }) {
                       <span className="odds">
                         × {Number(
                           outcome.odds
-                        ).toFixed(2)}
+                        ).toFixed(3)}
                       </span>
                     </div>
 
@@ -922,10 +930,10 @@ function PlayerGames({ onBalanceChanged }) {
                 <div>
                   <span
                     className={
-                      `status-badge ${event.status}`
+                      `status-badge ${{ open: bettingOpen ? 'Приём ставок' : 'Ставки закрыты', locked: 'Ставки закрыты', finished: 'Завершена' }[event.status] ?? event.status}`
                     }
                   >
-                    {event.status}
+                    {{ open: bettingOpen ? 'Приём ставок' : 'Ставки закрыты', locked: 'Ставки закрыты', finished: 'Завершена' }[event.status] ?? event.status}
                   </span>
 
                   <h3>
@@ -941,68 +949,33 @@ function PlayerGames({ onBalanceChanged }) {
 
 
               <div className="event-times">
-
-                <span>
-                  Начало:{' '}
-                  {new Date(
-                    event.starts_at
-                  ).toLocaleString()}
-                </span>
-
-                <span>
-                  Коэффициенты фиксируются:{' '}
-                  {new Date(
-                    event.odds_change_closes_at
-                  ).toLocaleString()}
-                </span>
-
-                <span>
-                  Ставки до:{' '}
-                  {new Date(
-                    event.betting_closes_at
-                  ).toLocaleString()}
-                </span>
-
+                <span>{formatTime(event.starts_at)}</span>
+                <span>{event.questions_count} вопросов</span>
+                <span>{participants.length} команд</span>
+                {bettingOpen && <span>Ставки до {formatTime(event.betting_closes_at)}</span>}
               </div>
 
-
-              {oddsStillChanging ? (
-                <p className="line-warning">
-                  Коэффициенты ещё могут измениться.
-                </p>
-              ) : (
-                <p className="line-fixed">
-                  Линия зафиксирована.
+              {bettingOpen && isOpen && (
+                <p className={oddsStillChanging ? 'line-warning' : 'line-fixed'}>
+                  {oddsStillChanging
+                    ? 'Коэффициенты могут меняться до ' + formatTime(event.odds_change_closes_at)
+                    : 'Коэффициенты зафиксированы'}
                 </p>
               )}
-
 
               {isOpen && (
                 <div className="player-event-body">
 
-                  <div className="participants">
-                    <strong>
-                      Участники ({participants.length})
-                    </strong>
-
+                  <details className="participants">
+                    <summary>Состав участников</summary>
                     <div className="participants-list">
-
-                      {participants.map(
-                        (participant) => (
-                          <span
-                            className="participant-chip"
-                            key={
-                              participant.team_id
-                            }
-                          >
-                            {participant.name}
-                          </span>
-                        )
-                      )}
-
+                      {participants.map(p => (
+                        <span className="participant-chip" key={p.team_id}>
+                          {[p.name, p.city, p.is_junior && '5–9', p.is_estonian && 'Эстония'].filter(Boolean).join(' · ')}
+                        </span>
+                      ))}
                     </div>
-                  </div>
-
+                  </details>
 
                   {/* =========================================
                       РЕЗУЛЬТАТЫ ЗАВЕРШЁННОЙ ИГРЫ
@@ -1125,14 +1098,7 @@ function PlayerGames({ onBalanceChanged }) {
 
 
                   {bettingOpen && (
-                    <div className="player-markets">
-
-                      {eventMarkets.map(
-                        (market) =>
-                          renderMarket(market)
-                      )}
-
-                    </div>
+                    <MarketBrowser markets={eventMarkets}>{renderMarket}</MarketBrowser>
                   )}
 
                 </div>

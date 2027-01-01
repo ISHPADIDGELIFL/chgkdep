@@ -4,6 +4,40 @@ import OddsEditor from './OddsEditor'
 import ResultEditor from './ResultEditor'
 import EventTeamManager from './EventTeamManager'
 
+function DraftSchedule({ event, onSaved }) {
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function save(e) {
+    e.preventDefault()
+    const start = new Date(e.currentTarget.elements.start.value)
+    const close = new Date(start.getTime() - 300000)
+    if (!Number.isFinite(close.getTime()) || close <= new Date()) {
+      setMessage('До старта должно оставаться больше пяти минут.')
+      return
+    }
+    setBusy(true)
+    const { error } = await supabase.from('events').update({
+      starts_at: start.toISOString(),
+      betting_closes_at: close.toISOString(),
+      odds_change_closes_at: close.toISOString(),
+    }).eq('id', event.id).eq('status', 'draft').select('id').single()
+    setBusy(false)
+    if (error) setMessage(error.message)
+    else await onSaved()
+  }
+
+  return (
+    <form onSubmit={save} className="draft-schedule">
+      <label>Начало игры · {Intl.DateTimeFormat().resolvedOptions().timeZone}
+        <input type="datetime-local" name="start" required />
+      </label>
+      <span>Фиксация и закрытие ставок за 5 минут до старта</span>
+      <button className="small-button" disabled={busy}>Сохранить время</button>
+      {message && <span role="alert">{message}</span>}
+    </form>
+  )
+}
+
 function AdminPanel() {
   const [teams, setTeams] = useState([])
   const [events, setEvents] = useState([])
@@ -66,7 +100,7 @@ function AdminPanel() {
       await supabase
         .from('event_teams')
         .select(
-          'event_id, team_id, score, place, is_junior'
+          'event_id, team_id, score, place, is_junior, city, is_estonian'
         )
 
     if (eventTeamsError) {
@@ -670,27 +704,17 @@ function AdminPanel() {
                   {event.questions_count} вопросов
                 </p>
 
-                <p className="muted">
-                  Коэффициенты фиксируются:{' '}
-                  {new Date(
-                    event.odds_change_closes_at
-                  ).toLocaleString()}
-                </p>
-
-                <p className="muted">
-                  Начало:{' '}
-                  {new Date(
-                    event.starts_at
-                  ).toLocaleString()}
-                </p>
-
-                <p className="muted">
-                  Ставки до:{' '}
-                  {new Date(
-                    event.betting_closes_at
-                  ).toLocaleString()}
-                </p>
-
+                {Number.isFinite(Date.parse(event.starts_at)) ? (
+                  <p className="muted">
+                    Начало {new Date(event.starts_at).toLocaleString()} · Фиксация {new Date(event.odds_change_closes_at).toLocaleString()} · Ставки до {new Date(event.betting_closes_at).toLocaleString()}
+                  </p>
+                ) : <p className="line-warning">Укажите время игры перед публикацией</p>}
+                {event.status === 'draft' && (
+                  <details open={!Number.isFinite(Date.parse(event.starts_at))}>
+                    <summary>Настроить расписание</summary>
+                    <DraftSchedule event={event} onSaved={loadData} />
+                  </details>
+                )}
 
                 <div className="participants">
 
@@ -707,7 +731,7 @@ function AdminPanel() {
                           className="participant-chip"
                           key={participant.team_id}
                         >
-                          {participant.name}
+                          {[participant.name, participant.city, participant.is_junior && '5–9', participant.is_estonian && 'Эстония'].filter(Boolean).join(' · ')}
                         </span>
 
                       )
@@ -717,12 +741,12 @@ function AdminPanel() {
 
                 </div>
 
-                <EventTeamManager
+                {!participants.some(p => p.is_estonian) && <EventTeamManager
                   event={event}
                   allTeams={teams}
                   participants={participants}
                   onChanged={loadData}
-                />
+                />}
 
                 {(
                     event.status === 'draft' ||

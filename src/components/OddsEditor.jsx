@@ -1,7 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
+import MarketBrowser from './MarketBrowser'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
+function fetchMarkets(eventId) {
+  return supabase
+      .from('markets')
+      .select(`
+        id,
+        event_id,
+        type,
+        team_id,
+        title,
+        active,
+        outcomes (
+          id,
+          outcome_key,
+          label,
+          odds,
+          active
+        )
+      `)
+      .eq('event_id', eventId)
+      .order('id')
+}
+
 function OddsEditor({ event, onPublished }) {
+  const [loaded, setLoaded] = useState(false)
   const [markets, setMarkets] = useState([])
   const [edits, setEdits] = useState({})
   const [openMarketId, setOpenMarketId] = useState(null)
@@ -20,31 +44,11 @@ function OddsEditor({ event, onPublished }) {
       new Date() < new Date(event.odds_change_closes_at)
     )
 
-  useEffect(() => {
-    loadMarkets()
-  }, [event.id])
-
   async function loadMarkets() {
-    const { data, error } = await supabase
-      .from('markets')
-      .select(`
-        id,
-        event_id,
-        type,
-        team_id,
-        title,
-        active,
-        outcomes (
-          id,
-          outcome_key,
-          label,
-          odds,
-          active
-        )
-      `)
-      .eq('event_id', event.id)
-      .order('id')
+    applyMarkets(await fetchMarkets(event.id))
+  }
 
+  function applyMarkets({data, error}) {
     if (error) {
       console.error(error)
       setMessage(
@@ -54,8 +58,17 @@ function OddsEditor({ event, onPublished }) {
     }
 
     setMarkets(data ?? [])
+    setLoaded(true)
     setEdits({})
   }
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchMarkets(event.id).then(result => {
+      if (!controller.signal.aborted) applyMarkets(result)
+    })
+    return () => controller.abort()
+  }, [event.id])
 
   function sortOutcomes(outcomes) {
     return [...(outcomes ?? [])].sort((a, b) => {
@@ -272,7 +285,7 @@ function OddsEditor({ event, onPublished }) {
     }
   }
 
-  const statistics = useMemo(() => {
+  function getStatistics() {
     let total = 0
     let filled = 0
 
@@ -305,7 +318,8 @@ function OddsEditor({ event, onPublished }) {
       filled,
       missing: total - filled,
     }
-  }, [markets, edits])
+  }
+  const statistics = getStatistics()
 
   return (
     <div className="odds-editor">
@@ -324,7 +338,7 @@ function OddsEditor({ event, onPublished }) {
             </p>
           )}
         </div>
-        {isDraft && (
+        {isDraft && loaded && !markets.some(m => m.type === 'estonia_winner') && (
             <button
             type="button"
             className="small-button"
@@ -346,9 +360,8 @@ function OddsEditor({ event, onPublished }) {
       )}
 
 
-      <div className="market-list">
-
-        {markets.map((market) => {
+      {markets.length > 0 && <MarketBrowser markets={markets}>
+        {(market) => {
 
           const outcomes =
             sortOutcomes(market.outcomes)
@@ -442,10 +455,8 @@ function OddsEditor({ event, onPublished }) {
 
             </div>
           )
-        })}
-
-      </div>
-
+        }}
+      </MarketBrowser>}
 
       {markets.length > 0 && (
         <div className="odds-actions">
@@ -465,7 +476,7 @@ function OddsEditor({ event, onPublished }) {
             type="button"
             className="publish-button"
             onClick={publishEvent}
-            disabled={working}
+            disabled={working || !Number.isFinite(Date.parse(event.starts_at))}
           >
             Опубликовать игру
           </button>

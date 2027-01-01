@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
 
@@ -8,6 +8,9 @@ function ResultEditor({
   onFinished,
   onParticipantsChanged,
 }) {
+  const [estoniaWinner, setEstoniaWinner] = useState('')
+  const [rigaCount, setRigaCount] = useState('')
+  const estonians = participants.filter(p => p.is_estonian)
   const [juniorWinnerTeamId, setJuniorWinnerTeamId] = useState('')
 
   const [winnerTeamId, setWinnerTeamId] =
@@ -40,48 +43,6 @@ function ResultEditor({
 
   const [working, setWorking] =
     useState(false)
-
-
-  // =========================================================
-  // Если состав изменился после того,
-  // как ResultEditor уже был открыт,
-  // добавляем новые команды в локальное состояние формы.
-  // =========================================================
-
-  useEffect(() => {
-
-    setResults((current) => {
-
-      const next = {
-        ...current,
-      }
-
-
-      for (const participant of participants) {
-
-        if (
-          !next[
-            participant.team_id
-          ]
-        ) {
-
-          next[
-            participant.team_id
-          ] = {
-            score: '',
-            place: '',
-          }
-
-        }
-
-      }
-
-
-      return next
-
-    })
-
-  }, [participants])
 
 
   function changeResult(
@@ -311,11 +272,36 @@ function ResultEditor({
         score,
 
         place,
+        is_estonia_winner: participant.is_estonian && String(participant.team_id) === estoniaWinner,
         is_junior_winner: Boolean(participant.is_junior) &&
           Number(participant.team_id) === Number(juniorWinnerTeamId),
       })
     }
 
+
+    if (estonians.length) {
+      const champion = resultArray.find(r => r.is_estonia_winner)
+      if (!champion || estonians.some(p => Number(results[p.team_id].place) < champion.place ||
+          Number(results[p.team_id].score) > champion.score)) {
+        setMessage('Выберите лучшую эстонскую команду по итогам игры.')
+        return
+      }
+      const ranked = [...resultArray].sort((a, b) => a.place - b.place)
+      const boundary = ranked[2]?.place
+      const tied = ranked.filter(r => r.place === boundary)
+      const ahead = ranked.filter(r => r.place < boundary)
+      const fromRiga = r => participants.find(p => p.team_id === r.team_id)?.city === 'Рига'
+      const base = ahead.filter(fromRiga).length
+      const slots = 3 - ahead.length
+      const riga = tied.filter(fromRiga).length
+      const min = base + Math.max(0, slots - (tied.length - riga))
+      const max = base + Math.min(slots, riga)
+      if (min !== max && (rigaCount === '' || Number(rigaCount) < min || Number(rigaCount) > max)) {
+        setMessage(`Ничья на границе тройки. Укажите число рижских призёров от ${min} до ${max}.`)
+        return
+      }
+      resultArray[0].riga_top3 = min === max ? min : Number(rigaCount)
+    }
 
     const confirmed = window.confirm(
       'Завершить игру и рассчитать все ставки? Это действие нельзя просто отменить.'
@@ -447,6 +433,23 @@ function ResultEditor({
         </label>
       )}
 
+      {estonians.length > 0 && (
+        <>
+          <label>Чемпион Эстонии
+            <select value={estoniaWinner} disabled={working} onChange={e => setEstoniaWinner(e.target.value)}>
+              <option value="">Выберите команду</option>
+              {estonians.map(p => <option key={p.team_id} value={p.team_id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label>Рижские команды в тройке при спорном третьем месте
+            <select value={rigaCount} disabled={working} onChange={e => setRigaCount(e.target.value)}>
+              <option value="">Определить по местам</option>
+              {[0, 1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </label>
+        </>
+      )}
+
       <div className="result-table">
 
         <div className="result-table-header">
@@ -490,7 +493,7 @@ function ResultEditor({
                 <div className="result-team-cell">
 
                   <strong>
-                    {participant.name}
+                    {participant.name} {participant.city && ' · ' + participant.city}
                   </strong>
 
 

@@ -1413,3 +1413,64 @@ select:focus {
   color: #b9d5f7;
   background: #1c2938;
 }
+/* Compact game cards and shared market navigation */
+.player-events { gap: 10px; }
+.player-event { border-radius: 13px; }
+.event-player-header { padding: 15px 18px 8px; cursor: pointer; }
+.event-player-header h3 { font-size: clamp(16px, 2vw, 19px); line-height: 1.35; }
+.event-player-header:hover h3 { color: #a7e9ca; }
+.player-event .event-times {
+  flex-flow: row wrap;
+  gap: 6px 16px;
+  padding: 0 18px 15px;
+  color: #b7c1d1;
+  font-variant-numeric: tabular-nums;
+}
+.player-event .event-times span:first-child { color: #dfebfb; }
+.player-event summary, .event-admin-item summary {
+  cursor: pointer;
+  color: #b9c9de;
+  font-weight: 600;
+  padding-block: 8px;
+}
+.market-filter, .draft-schedule {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 0 12px;
+}
+.market-filter button, .market-filter input, .draft-schedule input {
+  border-radius: 9px;
+  border: 1px solid #394353;
+  color: #dce5ef;
+  background: #141820;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 14px;
+  width: auto;
+  min-width: 0;
+  color-scheme: dark;
+}
+.market-filter button { cursor: pointer; }
+.market-filter button:hover { border-color: #8ddbb7; }
+.market-filter button[aria-pressed=true] {
+  background: #a6edcd;
+  border-color: #a6edcd;
+  color: #10251c;
+  font-weight: 650;
+}
+.market-filter input { flex: 1 1 180px; }
+.market-filter input::placeholder { color: #9daabc; }
+.market-list .market-header { padding: 12px 14px; align-items: center; }
+.market-list .market-progress, .odds { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.draft-schedule { gap: 12px; color: #c1ccda; font-size: 14px; }
+.draft-schedule label { display: grid; gap: 6px; }
+@media (max-width: 600px) {
+  .market-filter button { flex: 1 1 44%; padding-inline: 5px; }
+  .market-filter input { flex-basis: 100%; }
+  .event-player-header { gap: 8px; padding-inline: 13px; }
+  .player-event .event-times { padding-inline: 13px; gap: 5px 10px; }
+  .player-event-body { padding-inline: 10px; }
+  .player-outcome .odds { display: block; margin: 4px 0 0; }
+}
